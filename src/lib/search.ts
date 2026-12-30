@@ -1,5 +1,6 @@
 import { pipeline, env } from '@xenova/transformers';
 import pdpcData from '../data/pdpc_data.json';
+import { EMBEDDING_MODEL, computeSourceHash, findFatalMismatch } from './embeddingIntegrity.mjs';
 
 env.allowLocalModels = false;
 env.backends.onnx.wasm.numThreads = 1;
@@ -207,7 +208,7 @@ let extractor: Extractor = null;
 function loadExtractor(): Promise<Extractor> {
   return (extractorPromise ??= pipeline(
     'feature-extraction',
-    'Xenova/bge-base-zh-v1.5',
+    EMBEDDING_MODEL,
     { quantized: true },
   ).then(e => {
     extractor = e;
@@ -220,7 +221,19 @@ function loadExtractor(): Promise<Extractor> {
 
 // ── Binary embeddings 載入 ────────────────────────────────────────────────────
 
-interface EmbeddingsMeta { dim: number; meta: Array<{ 函釋字號: string; 條號: string }> }
+interface EmbeddingsMeta { dim: number; model?: string; sourceHash?: string; meta: Array<{ 函釋字號: string; 條號: string }> }
+
+// 函釋內容改了但向量沒重建時，搜尋仍可用、只是相關度可能不準，因此只在主控台提醒。
+async function warnIfStale(meta: EmbeddingsMeta): Promise<void> {
+  if (!meta.sourceHash) return;
+  try {
+    if (await computeSourceHash(pdpcData) !== meta.sourceHash) {
+      console.warn('函釋資料與向量不是同一版，請執行 npm run build:embeddings。');
+    }
+  } catch {
+    // 非 https 環境沒有 crypto.subtle，略過檢查
+  }
+}
 
 let embeddingsPromise: Promise<void> | null = null;
 let embeddingsMeta: EmbeddingsMeta | null = null;
@@ -237,8 +250,14 @@ function loadEmbeddings(): Promise<void> {
       return r.arrayBuffer();
     }),
   ]).then(([meta, buf]) => {
+    const bin = new Float32Array(buf);
+    // 對照表由 Service Worker 預快取、向量檔走網路，部署新資料後兩者可能短暫不同版。
+    // 用錯版的對照表會把分數算到別則函釋上，所以寧可報錯也不搜尋。
+    const problem = findFatalMismatch(meta, bin.length);
+    if (problem) throw new Error(problem);
     embeddingsMeta = meta;
-    embeddingsBin = new Float32Array(buf);
+    embeddingsBin = bin;
+    void warnIfStale(meta);
   }).catch(err => {
     embeddingsPromise = null;
     throw err;

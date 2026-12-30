@@ -71,3 +71,8 @@ jobs:
             git commit -m "auto: update PDPC 函釋資料 $(date -u '+%Y-%m-%d')"
             git push
           fi
+
+      - name: Test shipped data
+        # 放在提交之後：資料照常上線，但新函釋若超過 /api/ask 的上限等，workflow 會失敗並通知
+        if: steps.check.outputs.changed == 'true'
+        run: npm test
