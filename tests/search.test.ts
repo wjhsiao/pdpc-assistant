@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 不下載模型：假的 extractor 直接回傳指定的向量
 const queryVec = vi.hoisted(() => ({ value: new Float32Array() }));
-vi.mock('@xenova/transformers', () => ({
+vi.mock('@huggingface/transformers', () => ({
   env: { backends: { onnx: { wasm: {} } } },
   pipeline: async () => async () => ({ data: queryVec.value }),
 }));

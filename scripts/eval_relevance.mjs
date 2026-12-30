@@ -6,7 +6,7 @@
  *       並報告各分類範圍與「個資相關 vs 一般離題」的間距。
  *
  * 需與 src/lib/search.ts 保持一致，改一邊要改另一邊：
- *   - 模型：Xenova/bge-base-zh-v1.5，quantized: true
+ *   - 模型：Xenova/bge-base-zh-v1.5，量化版（q8）、WASM 核心（見 embedder.mjs）
  *   - 查詢前綴：「为这个句子生成表示以用于检索相关文章：」+ 問題（簡體字原樣，不可改）
  *   - 向量化選項：pooling 'mean'、normalize true；相似度＝已正規化向量內積
  *   - 函釋向量：直接讀 public/embeddings.bin + embeddings-meta.json（與 App 載入的同一份）。
@@ -23,16 +23,14 @@
  *     node scripts/eval_relevance.mjs
  *   何時重跑：函釋資料更新（重建向量）後、更換模型後、調整 MIN_SEMANTIC_SIMILARITY 之前。
  *   首次執行會從 huggingface.co 下載量化模型（約百餘 MB），需連網，快取於
- *   node_modules/@xenova/transformers/.cache；之後離線可跑。
+ *   node_modules/.cache/embedder；之後離線可跑。
  *   結束碼：0＝正常；1＝讀檔／解析錯誤；2＝個資相關最低分與離題最高分重疊或間距 < 0.02。
  */
 
-import { pipeline, env } from '@xenova/transformers';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-
-env.allowLocalModels = false;
+import { createEmbedder } from './embedder.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -66,12 +64,11 @@ async function main() {
 
   console.log(`門檻 MIN_SEMANTIC_SIMILARITY = ${threshold}（讀自 src/AiPanel.tsx）｜向量 ${meta.length} 列 × ${dim} 維｜題數 ${questions.length}`);
   console.log('載入模型 Xenova/bge-base-zh-v1.5 ...');
-  const extractor = await pipeline('feature-extraction', 'Xenova/bge-base-zh-v1.5', { quantized: true });
+  const embed = await createEmbedder();
 
   const rows = [];
   for (const q of questions) {
-    const out = await extractor(`为这个句子生成表示以用于检索相关文章：${q.question}`, { pooling: 'mean', normalize: true });
-    const v = out.data;
+    const v = await embed(`为这个句子生成表示以用于检索相关文章：${q.question}`);
     if (v.length !== dim) throw new Error(`向量維度不匹配（模型 ${v.length} vs 儲存 ${dim}）`);
     let best = -Infinity, bestIdx = -1;
     for (let i = 0; i < meta.length; i++) {

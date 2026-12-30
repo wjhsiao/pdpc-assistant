@@ -7,13 +7,11 @@
  * 用法：node scripts/build-embeddings.mjs
  */
 
-import { pipeline, env } from '@xenova/transformers';
 import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { createEmbedder } from './embedder.mjs';
 import { EMBEDDING_MODEL, computeSourceHash } from '../src/lib/embeddingIntegrity.mjs';
-
-env.allowLocalModels = false;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
@@ -32,9 +30,7 @@ function extractEmbedText(fullText) {
 
 async function main() {
   console.log('載入 bge-base-zh-v1.5 模型...');
-  const extractor = await pipeline('feature-extraction', EMBEDDING_MODEL, {
-    quantized: true,
-  });
+  const embed = await createEmbedder();
 
   const pdpcData = JSON.parse(readFileSync(join(root, 'src/data/pdpc_data.json'), 'utf-8'));
 
@@ -53,8 +49,7 @@ async function main() {
         continue;
       }
 
-      const output = await extractor(`${article.條號} ${embedText}`, { pooling: 'mean', normalize: true });
-      vectors.push(output.data); // Float32Array
+      vectors.push(await embed(`${article.條號} ${embedText}`));
       meta.push({ 函釋字號: interp.函釋字號, 條號: article.條號 });
 
       count++;
@@ -79,4 +74,4 @@ async function main() {
   if (skipped) console.log(`  跳過 ${skipped} 條`);
 }
 
-main().catch(err => { console.error(err); process.exit(1); });
+main().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });

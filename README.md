@@ -25,7 +25,7 @@ scripts/scrape.py ──► src/data/pdpc_data.json ──► scripts/build-embe
    /ai 問答：檢索 5 筆 → 相關度門檻 → POST /api/ask → Gemini → 引用驗證 → 顯示
 ```
 
-技術：React 19、TypeScript、Tailwind CSS v4、Vite 6、`vite-plugin-pwa`。檢索用 `@xenova/transformers` 在瀏覽器以 WASM 執行 `Xenova/bge-base-zh-v1.5`（量化版）。後端是一支 Vercel Function（`api/ask.ts`），呼叫 `gemini-3.1-flash-lite`。
+技術：React 19、TypeScript、Tailwind CSS v4、Vite 6、`vite-plugin-pwa`。檢索用 `@huggingface/transformers` 在瀏覽器以 WASM 執行 `Xenova/bge-base-zh-v1.5`（量化版）。後端是一支 Vercel Function（`api/ask.ts`），呼叫 `gemini-3.1-flash-lite`。
 
 | 路徑 | 內容 |
 |---|---|
@@ -76,7 +76,7 @@ npm run dev
 
 ## 檢索如何運作
 
-- **向量**：每筆函釋以「條號＋要旨＋主旨前 200 字＋說明前 300 字」計算，查詢則加上 bge 的中文檢索指令前綴。向量與對照表由 `npm run build:embeddings` 產生，並在 `embeddings-meta.json` 記錄模型名稱（`model`）與來源內容雜湊（`sourceHash`）。載入時若列數或模型不符會報錯、不搜尋；雜湊不符只在主控台警告。
+- **向量**：每筆函釋以「條號＋要旨＋主旨前 200 字＋說明前 300 字」計算，查詢則加上 bge 的中文檢索指令前綴。兩者都用 WASM 核心計算（瀏覽器用 `@huggingface/transformers`，Node 腳本用 `scripts/embedder.mjs`）：量化模型的結果會因計算核心而不同，混用會讓分數與門檻失準。向量與對照表由 `npm run build:embeddings` 產生，並在 `embeddings-meta.json` 記錄模型名稱（`model`）與來源內容雜湊（`sourceHash`）。載入時若列數或模型不符會報錯、不搜尋；雜湊不符只在主控台警告。
 - **BM25**：對「條號＋全文」建立字元 bigram 索引，以函釋字號為單位（一則函釋一份文件）。同一則函釋掛在多個條號時，條號取資料中最後出現的那條，且這幾列共用同一個 BM25 分數；向量則是每個（條號, 函釋）各一列。
 - **混合排序**：`score = 0.5 × 語意相似度 + 0.5 × BM25`，其中 BM25 以當次的最大值正規化。
 - **兩種分數不可混用**：`score` 只用於同一次查詢內排序，跨問題不可比較（只要有任何字詞重疊，最高分的 BM25 就固定是 1，離題問題也有約 60%）。判斷「是否相關」要用 `semantic`，它是原始的語意相似度（cosine）。
@@ -134,16 +134,14 @@ PWA 以 `autoUpdate` 更新；HuggingFace 模型檔與 jsDelivr 的 WASM 以 Cac
 ## 已知限制與風險
 
 **「查無資料」判斷有限**
-- 門檻 `0.37` 依 24 個問題實測（2026-10）：個資相關 0.390–0.593、一般離題 0.225–0.350。樣本小，語料或模型變動後應重新檢視。題庫（`scripts/relevance_questions.json`，24 題皆為原始量測題）與重測腳本 `scripts/eval_relevance.mjs` 已納入專案：在專案根目錄執行 `node scripts/eval_relevance.mjs`（PowerShell 先執行 `chcp 65001 > $null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8` 避免中文亂碼；首次需連網下載模型，約 30 秒）。門檻值由腳本從 `src/AiPanel.tsx` 讀取，會列出各分類範圍、最接近門檻的題目，並在個資相關最低分與離題最高分間距 < 0.02 時警告（結束碼 2）。**函釋資料更新（重建向量）後、更換模型後、調整門檻前**都應重跑。腳本取全部向量的最高 cosine，App 取混合排序前 5 名內的最高值，故腳本對離題題只會偏高。
-- 邏輯相鄰的法域問題（加班費、房租等，實測 0.395–0.440）分不開，仍會送給 Gemini，由提示詞要求它說明資料不足。
+- 門檻 `0.37` 依 24 個問題實測（2026-12，遷移後）：個資相關 0.392–0.575、一般離題 0.247–0.345。樣本小，語料或模型變動後應重新檢視。題庫（`scripts/relevance_questions.json`，24 題皆為原始量測題）與重測腳本 `scripts/eval_relevance.mjs` 已納入專案：在專案根目錄執行 `node scripts/eval_relevance.mjs`（PowerShell 先執行 `chcp 65001 > $null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8` 避免中文亂碼；首次需連網下載模型）。門檻值由腳本從 `src/AiPanel.tsx` 讀取，會列出各分類範圍、最接近門檻的題目，並在個資相關最低分與離題最高分間距 < 0.02 時警告（結束碼 2）。**函釋資料更新（重建向量）後、更換模型後、調整門檻前**都應重跑。腳本取全部向量的最高 cosine，App 取混合排序前 5 名內的最高值，故腳本對離題題只會偏高。
+- 邏輯相鄰的法域問題（加班費、房租等，實測 0.384–0.441）分不開，仍會送給 Gemini，由提示詞要求它說明資料不足。
 
 **引用驗證有限**
 - 只比對「字第 N 號」的數字是否在候選名單內；不驗機關前綴，也不驗論述是否被函釋支持。
 
-**依賴漏洞（已接受的風險）**
-- （以下依 2026-10 的 `npm audit` 與 GitHub Advisory 原文評估，之後可能過期。）`npm audit` 仍有未修的項目，其中 critical 與 high 來自 `@xenova/transformers`（經 onnxruntime-web、onnx-proto、protobufjs、sharp），其餘多為建置期工具（`vite-plugin-pwa` → `workbox-build` 鏈）。`@xenova/transformers` 已是最後一版，修補需要破壞性變更。
-- 評估：protobufjs 公告的利用前提是攻擊者能控制被載入的 schema 或 descriptor，本專案只用 `onnx-proto` 預先產生的靜態 schema；`sharp` 在瀏覽器版被排除，正式 bundle 內沒有 libvips；建置期工具不隨網站出貨。
-- **不可執行 `npm audit fix --force`**：它會把 `@xenova/transformers` 降到 1.4.2，破壞語意搜尋。根治方向是遷移到 `@huggingface/transformers`，屬另案。
+**依賴漏洞**
+- 2026-12 遷移到 `@huggingface/transformers` 後，`npm audit` 剩 3 項 moderate，都在建置期工具（`vite-plugin-pwa` → `workbox-build` → `glob`／`minimatch`），不隨網站出貨。執行 `npm audit fix --force` 前先看它要改哪些主要版本。
 - 真正的執行期信任點是 `huggingface.co`（模型檔）與 `cdn.jsdelivr.net`（ONNX WASM），沒有完整性檢查，且會被快取 90 天；任一來源被入侵，惡意程式可讀取使用者輸入的問題。可考慮的緩解：CSP 的 `connect-src` 白名單，或自行託管模型與 WASM。
 
 **其他**

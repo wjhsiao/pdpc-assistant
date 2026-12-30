@@ -12,7 +12,8 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         workbox: {
-          globPatterns: ['**/*.{js,css,html,json,wasm}'],
+          // 不含 wasm：ONNX 的 wasm 近 29 MB，實際由 jsDelivr 載入，走下方的 runtimeCaching
+          globPatterns: ['**/*.{js,css,html,json}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/huggingface\.co\/.*/i,
@@ -52,7 +53,7 @@ export default defineConfig(() => {
       }),
     ],
     optimizeDeps: {
-      exclude: ['@xenova/transformers'],
+      exclude: ['@huggingface/transformers'],
     },
     resolve: {
       alias: {

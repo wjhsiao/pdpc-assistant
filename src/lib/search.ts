@@ -1,9 +1,9 @@
-import { pipeline, env } from '@xenova/transformers';
+import { pipeline, env } from '@huggingface/transformers';
 import pdpcData from '../data/pdpc_data.json';
 import { EMBEDDING_MODEL, computeSourceHash, findFatalMismatch } from './embeddingIntegrity.mjs';
 
 env.allowLocalModels = false;
-env.backends.onnx.wasm.numThreads = 1;
+env.backends.onnx.wasm!.numThreads = 1;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Extractor = any;
@@ -209,7 +209,8 @@ function loadExtractor(): Promise<Extractor> {
   return (extractorPromise ??= pipeline(
     'feature-extraction',
     EMBEDDING_MODEL,
-    { quantized: true },
+    // 指定 WASM：WebGPU 的結果與預先算好的向量不同，門檻也是用 WASM 量的
+    { dtype: 'q8', device: 'wasm' },
   ).then(e => {
     extractor = e;
     return e;
