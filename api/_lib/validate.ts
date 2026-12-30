@@ -1,12 +1,13 @@
 // /api/ask 的輸入驗證（純函式、無任何 import，方便 node 直接測試）。
-// 上限依 src/data/pdpc_data.json 實測：全文最長 3017 字、條文內容最長 395 字，各留 20% 餘裕並無條件進位到百。
+// 上限依 src/data/pdpc_data.json 實測（2026-12：全文最長 3832 字、條文內容最長 395 字）加上餘裕。
+// 資料每週自動增加，可能再次超過；超過時該函釋一被檢索到，/ai 就會回 400，tests/data.test.ts 會擋下這種情況。
 
 export type ValidateResult = { ok: true } | { ok: false; error: string };
 
 const MAX_QUESTION = 1000;
 const MAX_CONTEXTS = 8;
 const MAX_ARTICLES = 8;
-const MAX_FULLTEXT = 3700; // 3017 × 1.2 = 3620.4 → 3700
+const MAX_FULLTEXT = 6000; // 3832 × 1.5 = 5748 → 6000
 const MAX_ARTICLE_TEXT = 500; // 395 × 1.2 = 474 → 500
 const MAX_DOC_ID = 100;
 const MAX_ARTICLE_NO = 30;
