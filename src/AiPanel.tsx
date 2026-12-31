@@ -2,9 +2,11 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Send, Loader2, ChevronDown } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { search, interpMap, getArticleText, getLatestInterps, parseRecencyIntent } from './lib/search';
+import { hasPrivacyTerm, pickDistinct } from './lib/relevance';
 import { findCitedIds, findInvalidCitations, formatCitationNumber } from '../api/_lib/citations';
 
-// 候選中最高的原始語意相似度（cosine）低於此值，視為「查無相關函釋」，不呼叫 LLM（省 token）。
+// 問題沒有個資用詞（見 lib/relevance.ts），且候選中最高的原始語意相似度（cosine）低於此值，
+// 才視為「查無相關函釋」，不呼叫 LLM（省 token）。
 // 不能用混合分數 score：它的 BM25 以當次最大值正規化，只要有任何字詞重疊最高分就固定得 1.0，
 // 離題問題也有約 60%，無法與相關問題區分。
 // 閾值依 24 個問題實測（2026-12，bge-base-zh 量化模型）：個資相關 0.392–0.575、
@@ -12,6 +14,10 @@ import { findCitedIds, findInvalidCitations, formatCitationNumber } from '../api
 // 限制：邏輯上相鄰的法域問題（加班費、房租等，實測 0.384–0.441）分不開，仍會送給 LLM，
 // 由提示詞要求它說明資料不足。
 const MIN_SEMANTIC_SIMILARITY = 0.37;
+
+// 送給 LLM 的函釋則數。同一則函釋最多掛十幾個條號、各占一列，所以多取一些列再去重。
+const CANDIDATES = 5;
+const SEARCH_ROWS = 60;
 
 // 對應 api/_lib/validate.ts 的 MAX_CONTEXTS／MAX_ARTICLES／MAX_ARTICLE_NO；超過後端會回 400。
 const MAX_CONTEXTS = 8;
@@ -76,30 +82,20 @@ export default function AiPanel({ modelStatus, initError }: Props) {
         });
         articleNos = [...new Set(latest.flatMap(l => l.條號))];
       } else {
-        const results = await search(question, 5);
+        const results = await search(question, SEARCH_ROWS);
+        const topSemantic = Math.max(...results.slice(0, CANDIDATES).map(r => r.semantic));
 
-        if (results.length === 0 || Math.max(...results.map(r => r.semantic)) < MIN_SEMANTIC_SIMILARITY) {
+        if (!hasPrivacyTerm(question) && !(topSemantic >= MIN_SEMANTIC_SIMILARITY)) {
           setTurns(prev => prev.map(t => t.id === id ? { ...t, status: 'no-match' } : t));
           return;
         }
 
-        // 同一則函釋可能同時掛在多條之下，top-5 結果去重，避免同一函釋重複佔位、
-        // 也避免把重複的全文送給 LLM 浪費 token
-        const seen = new Set<string>();
-        contexts = results
-          .map(r => {
-            const data = interpMap.get(r.函釋字號);
-            if (!data) return null;
-            // 條號用 r.條號（這次搜尋實際命中的那條），不要用 interpMap 查到的
-            // 條號——同一則函釋可能掛在多條之下，interpMap 用函釋字號去重時
-            // 後面的條號會覆蓋前面的，不代表這次語意比對命中的是哪一條。
-            return { 函釋字號: r.函釋字號, 條號: r.條號, 全文: data.全文, 來源URL: data.來源URL };
-          })
-          .filter((c): c is NonNullable<typeof c> => {
-            if (c === null || seen.has(c.函釋字號)) return false;
-            seen.add(c.函釋字號);
-            return true;
-          });
+        // 條號用這次搜尋實際命中的那條，不要用 interpMap 的條號：同一則函釋可能掛在多條之下，
+        // interpMap 用函釋字號去重時後面的條號會覆蓋前面的。
+        contexts = pickDistinct(results, CANDIDATES).flatMap(r => {
+          const data = interpMap.get(r.函釋字號);
+          return data ? [{ ...r, 全文: data.全文, 來源URL: data.來源URL }] : [];
+        });
         articleNos = [...new Set(contexts.map(c => c.條號))];
       }
 
