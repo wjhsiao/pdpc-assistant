@@ -215,7 +215,7 @@ export default function AiPanel({ modelStatus, initError }: Props) {
                   </div>
                 )}
                 {turn.citations && turn.citations.length === 0 && (
-                  <div className="mt-3 text-[12px] text-[#94a3b8]">AI 未明確標示引用的函釋字號</div>
+                  <div className="mt-3 text-[12px] text-[#94a3b8]">這則回答沒有引用函釋，請對照文中提到的個資法條文</div>
                 )}
 
                 {turn.sources && turn.sources.length > 0 && (
