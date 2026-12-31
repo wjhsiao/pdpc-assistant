@@ -2,6 +2,9 @@
 // GEMINI_API_KEY 從 Vercel 環境變數讀取，不進 git、不進 browser bundle。
 
 import { findInvalidCitations, formatCitationNumber } from './_lib/citations.js';
+import {
+  fixSourceWording, isLiabilityQuestion, liabilityProblems, LIABILITY_PROMPT, supplementLiability,
+} from './_lib/liability.js';
 import { parseGeminiAnswer, withIncompleteNotice } from './_lib/gemini.js';
 import { checkSameOrigin, validateAskBody } from './_lib/validate.js';
 
@@ -13,7 +16,7 @@ interface ArticleText { 條號: string; 條文內容: string }
 
 interface AskRequestBody { question?: string; contexts?: Context[]; articles?: ArticleText[] }
 
-function buildPrompt(question: string, contexts: Context[], articles: ArticleText[], correction?: string): string {
+function buildPrompt(question: string, contexts: Context[], articles: ArticleText[], correction?: string, revision = ''): string {
   const articleBlock = articles
     .map(a => `【法條】${a.條號}\n${a.條文內容}`)
     .join('\n\n');
@@ -39,8 +42,7 @@ ${contextBlock}
 2. 先判斷問題中的蒐集、處理或利用者是「公務機關」（政府機關、行政法人）還是「非公務機關」（公司、團體、個人），只適用對應的條文：第15、16、28條只適用公務機關；第19、20、22至27、29條只適用非公務機關，不可用來說明政府機關的義務或責任。第29條準用第28條第2至6項，引用金額規定時要寫明是準用。判斷不出來時，兩種情形分開說明。
 3. 上方函釋是系統自動檢索的結果，不一定都相關。與問題無關的法條或函釋不要寫進回答，也不要為了用上它們而勉強連結。
 4. 若資料不足以完整回答，用一兩句說明「本系統檢索到的函釋與法條未涵蓋」哪個部分，不要臆測，也不要重複說明。法條和函釋是系統檢索的，不是使用者提供的，不可寫「您提供的資料」。
-5. 說明賠償時：要先有「違反個資法」和「損害」，外洩本身不等於一定能獲賠；第28條第3項的500元至2萬元，只適用於不易或不能證明實際損害額的情形，不是慰撫金或賠償的一般上限。一定要依第31條說明個資法以外還適用哪部法律：公務機關是國家賠償法，非公務機關是民法；這兩部法律的內容沒有提供，只指出適用即可，不要展開說明程序。不要預測勝訴機會或個案金額。
-6. 回答結尾另起一段，列出「引用函釋：」，逐一列出你實際引用的函釋字號（只列有實際用到的，且必須是上方【函釋】清單中出現過的字號，不可自行編造，不必全部列出）。`;
+5. 回答結尾另起一段，列出「引用函釋：」，逐一列出你實際引用的函釋字號（只列有實際用到的，且必須是上方【函釋】清單中出現過的字號，不可自行編造，不必全部列出）。${isLiabilityQuestion(articles) ? `\n${LIABILITY_PROMPT}` : ''}${revision}`;
 }
 
 function isTransientError(status: number, body: string): boolean {
@@ -131,7 +133,22 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
-    res.status(200).json({ answer });
+    if (isLiabilityQuestion(articles)) {
+      const problems = liabilityProblems(answer);
+      if (problems.length > 0) {
+        const revision = `\n\n【重要修正指示】你上一次的回答有以下問題，請重新產生一次完整回答並改正：${problems.join('；')}。`;
+        // 已經有可用的回答，重寫失敗就沿用原版再補充，不要讓整個請求失敗
+        const revised = await callGemini(apiKey, buildPrompt(question, contexts, articles, undefined, revision))
+          .catch(() => null);
+        // 重寫的版本也要通過引用檢查，而且真的比較好才採用
+        if (revised !== null && findInvalidCitations(revised, validIds).length === 0 && liabilityProblems(revised).length < problems.length) {
+          answer = revised;
+        }
+      }
+      answer = supplementLiability(answer);
+    }
+
+    res.status(200).json({ answer: fixSourceWording(answer) });
   } catch (error: any) {
     res.status(500).json({ error: error?.message ?? '生成回答時發生未知錯誤' });
   }

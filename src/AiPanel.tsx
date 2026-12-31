@@ -35,6 +35,7 @@ interface Turn {
   answer?: string;
   citations?: Citation[];
   sources?: SourceDoc[];
+  articles?: { 條號: string; 條文內容: string }[];
   errorMessage?: string;
 }
 
@@ -143,7 +144,7 @@ export default function AiPanel({ modelStatus, initError }: Props) {
       const sources: SourceDoc[] = contexts;
 
       setTurns(prev => prev.map(t => t.id === id
-        ? { ...t, status: 'answered', answer: data.answer, citations, sources }
+        ? { ...t, status: 'answered', answer: data.answer, citations, sources, articles }
         : t));
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : '未知錯誤';
@@ -216,6 +217,23 @@ export default function AiPanel({ modelStatus, initError }: Props) {
                 )}
                 {turn.citations && turn.citations.length === 0 && (
                   <div className="mt-3 text-[12px] text-[#94a3b8]">這則回答沒有引用函釋，請對照文中提到的個資法條文</div>
+                )}
+
+                {turn.articles && turn.articles.length > 0 && (
+                  <details className="mt-3 pt-3 border-t border-[#e2e8f0]">
+                    <summary className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.05em] text-[#94a3b8] cursor-pointer select-none [&::-webkit-details-marker]:hidden">
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      個資法條文（{turn.articles.length} 條，供核對）
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-3">
+                      {turn.articles.map(a => (
+                        <div key={a.條號} className="bg-white border border-[#e2e8f0] rounded-xl p-3 text-[12px] text-[#475569] leading-[1.6]">
+                          <div className="font-semibold text-[#1e293b] mb-1">{a.條號}</div>
+                          <p className="whitespace-pre-wrap">{a.條文內容}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
                 )}
 
                 {turn.sources && turn.sources.length > 0 && (
