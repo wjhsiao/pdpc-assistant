@@ -3,6 +3,7 @@ import { Send, Loader2, ChevronDown } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { search, interpMap, getArticleText, getLatestInterps, parseRecencyIntent } from './lib/search';
 import { hasPrivacyTerm, pickDistinct } from './lib/relevance';
+import { asksAboutLiability, LIABILITY_ARTICLES } from './lib/liability';
 import { findCitedIds, findInvalidCitations, formatCitationNumber } from '../api/_lib/citations';
 
 // 問題沒有個資用詞（見 lib/relevance.ts），且候選中最高的原始語意相似度（cosine）低於此值，
@@ -100,13 +101,14 @@ export default function AiPanel({ modelStatus, initError }: Props) {
       }
 
       // 送給 Gemini 的法條原文：本次候選函釋涉及的條號各取一次，避免重複
-      const articles = articleNos
-        .slice(0, MAX_ARTICLES)
-        .map(條號 => {
-          const 條文內容 = getArticleText(條號);
-          return 條文內容 ? { 條號, 條文內容 } : null;
-        })
-        .filter((a): a is NonNullable<typeof a> => a !== null);
+      const relatedArticles = articleNos.flatMap(條號 => {
+        const 條文內容 = getArticleText(條號);
+        return 條文內容 ? [{ 條號, 條文內容 }] : [];
+      });
+      const articles = [
+        ...(asksAboutLiability(question) ? LIABILITY_ARTICLES : []),
+        ...relatedArticles,
+      ].slice(0, MAX_ARTICLES);
 
       const res = await fetch('/api/ask', {
         method: 'POST',
