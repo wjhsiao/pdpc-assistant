@@ -2,6 +2,7 @@
 // GEMINI_API_KEY 從 Vercel 環境變數讀取，不進 git、不進 browser bundle。
 
 import { findInvalidCitations, formatCitationNumber } from './_lib/citations.js';
+import { parseGeminiAnswer, withIncompleteNotice } from './_lib/gemini.js';
 import { checkSameOrigin, validateAskBody } from './_lib/validate.js';
 
 const GEMINI_MODEL = 'gemini-3.1-flash-lite';
@@ -69,12 +70,10 @@ async function callGemini(apiKey: string, prompt: string, retriesLeft = 2): Prom
   }
 
   const data = await geminiRes.json();
-  const parts: Array<{ thought?: boolean; text?: string }> =
-    data?.candidates?.[0]?.content?.parts ?? [];
-  const answer = parts.find(p => !p.thought && typeof p.text === 'string')?.text ?? '';
-
-  if (!answer) throw new Error('Gemini 回應為空，請稍後再試');
-  return answer;
+  const answer = parseGeminiAnswer(data);
+  if (!answer.text) throw new Error('Gemini 回應為空，請稍後再試');
+  if (answer.finishReason !== 'STOP') console.warn(`Gemini 未正常結束：${answer.finishReason}`);
+  return withIncompleteNotice(answer);
 }
 
 export default async function handler(req: any, res: any) {
