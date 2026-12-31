@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Scale, Sparkles } from 'lucide-react';
 import { initSearch } from './lib/search';
+import { watchForUpdate } from './lib/pwaUpdate';
 import SearchPanel from './SearchPanel';
 import AiPanel from './AiPanel';
 
@@ -15,6 +16,10 @@ export default function App() {
   const [modelStatus, setModelStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [initError, setInitError] = useState<string | null>(null);
   const [dataUpdatedAt, setDataUpdatedAt] = useState<string | null>(null);
+
+  const [updateReady, setUpdateReady] = useState(false);
+
+  useEffect(() => watchForUpdate(() => setUpdateReady(true)), []);
 
   useEffect(() => {
     // C6 fix: 預熱失敗時顯示錯誤，而非靜默 console.error
@@ -65,6 +70,16 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {updateReady && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3 py-1.5 rounded-md text-[12px] font-semibold bg-amber-400 text-[#0f172a] border-none"
+            >
+              有新版本，點此更新
+            </button>
+          )}
 
           <div className="flex items-center gap-1 bg-white/10 rounded-lg p-1">
             <button

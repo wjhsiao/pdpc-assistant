@@ -129,7 +129,7 @@ Vercel 會從 `master` 自動部署。需在專案環境變數設定 `GEMINI_API
 - 安全標頭：`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: DENY`。
 - 尚未設定 `Content-Security-Policy`：設錯會讓模型或 WASM 載入失敗，需在預覽部署上驗證，見 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
-PWA 以 `autoUpdate` 更新；HuggingFace 模型檔與 jsDelivr 的 WASM 以 CacheFirst 快取 90 天。部署後若看到舊畫面，重新整理或清除網站資料。
+PWA 以 `autoUpdate` 更新；HuggingFace 模型檔與 jsDelivr 的 WASM 以 CacheFirst 快取 90 天。部署後第一次開啟會先出現快取的舊版，新版裝好後自動重新整理；若使用者已開始操作，則在頁首顯示「有新版本，點此更新」（`src/lib/pwaUpdate.ts`）。
 
 ## 已知限制與風險
 
